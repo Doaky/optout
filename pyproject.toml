@@ -39,14 +39,14 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "typer>=0.29.2",
+    "typer>=0.29.3",
     "rich>=13",
     "pydantic>=2.14.4",
     "pydantic-settings>=2",
     "sqlmodel>=0.0.50",
     "pyyaml>=6.0.4",
     "jinja2>=3",
-    "httpx>=0.27",
+    "httpx>=0.29.0",
     "playwright>=1.65.2",
     "structlog>=23.0.0",
 ]
