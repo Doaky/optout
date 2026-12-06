@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable, Iterable
 from datetime import date
 
-from .gmail_label import _ADDR_RE, SUBJECT, _q, fetch_bodies, messages_by_id
+from .gmail_label import _ADDR_RE, _DOMAIN_RE, SUBJECT, _q, fetch_bodies, messages_by_id
 
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _MSGID_RE = re.compile(r"[A-Za-z0-9._%+@=-]+")
@@ -117,6 +117,14 @@ class ImapReader:
         uids = uids[-limit:]
         new = [u for u, mid in self._message_ids(uids).items() if mid not in already_seen]
         return fetch_bodies(self._conn, new)
+
+    def fetch_recent_from(self, domain: str, *, since: date, limit: int = 5) -> list[bytes]:
+        """The newest few Inbox messages from one sender domain since *since*, newest last."""
+        domain = domain.strip().lower().lstrip("@")
+        if not _DOMAIN_RE.match(domain):
+            return []
+        uids = self._search("SINCE", _imap_date(since), "FROM", _q(domain))
+        return fetch_bodies(self._conn, uids[-limit:])
 
     def display_names(self, message_ids: list[str]) -> dict[str, str]:
         from email.utils import parseaddr
