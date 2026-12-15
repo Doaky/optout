@@ -1819,9 +1819,9 @@ def daily() -> None:
     from datetime import UTC, datetime
 
     from .brokers.registry import all_brokers, load_registry
-    from .config import load_config, user_tz
+    from .config import load_config
     from .db import get_session, init_db
-    from .engine.campaign import run_campaign, select_brokers, sent_today
+    from .engine.campaign import select_brokers
     from .notify import send_webhook
 
     try:
@@ -1842,24 +1842,15 @@ def daily() -> None:
             my_groups=config.my_groups,
             resend_after_days=config.email.resend_after_days,
         )
-        quota = max(0, config.email.daily_limit - sent_today(session, now, user_tz(config)))
-        if config.email.allow_unattended:
-            report = run_campaign(session, config, sel.eligible, limit=quota)
-            lines.append(f"Emails sent: {len(report.sent)}, failed: {len(report.failed)}")
-            if report.stopped_reason:
-                lines.append(f"Stopped: {report.stopped_reason}")
-        elif sel.eligible:
+        # Never sends: a person starts every batch (the dashboard's Send button, or the
+        # commands named below). This only says what's ready.
+        if sel.eligible:
             lines.append(f"{len(sel.eligible)} brokers ready. Run: optout campaign --send")
 
         from .engine import followups
 
         overdue = followups.due(session, {b.slug: b for b in all_brokers()}, now)
-        if overdue and config.email.allow_unattended:
-            fr = followups.send(session, config, overdue, limit=len(overdue))
-            lines.append(f"Follow-ups sent: {len(fr.sent)}, failed: {len(fr.failed)}")
-            if fr.stopped_reason:
-                lines.append(f"Follow-ups stopped: {fr.stopped_reason}")
-        elif overdue:
+        if overdue:
             lines.append(f"{len(overdue)} follow-up(s) due. Run: optout followups --send")
 
     from .engine.inbox import gmail_ready, run_sync

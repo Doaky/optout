@@ -1767,17 +1767,16 @@ def test_plan_leaves_out_groups_with_no_brokers(ui):
 # --- the daily batch waits for your click ---------------------------------------------
 
 
-def _unattended_on():
+def _time_has_passed():
     from optout.config import load_config
 
     cfg = load_config()
-    cfg.email.allow_unattended = True
     cfg.email.daily_send_time = "00:00"  # always passed: due as soon as the app opens
     save_config(cfg)
 
 
 def test_scheduled_batch_is_got_ready_never_sent(ui, monkeypatch):
-    _unattended_on()
+    _time_has_passed()
     started = []
     monkeypatch.setattr(ui.app_, "start_daily", lambda n: started.append(n) or "started")
     monkeypatch.setattr("optout.actions.write_escalation_drafts", lambda *a: [])

@@ -124,8 +124,7 @@ class App:
         """The daily batch and backups, whenever they're due. Checked shortly after start and
         then every minute, so a missed day (the app wasn't running) is caught up as soon as
         you open it. The batch is only got ready: it waits on the dashboard until you click
-        Send. Nothing is emailed without that click (`optout daily` from cron is the one
-        unattended path, and only with allow_unattended)."""
+        Send. Nothing is ever emailed without that click."""
         import time
 
         time.sleep(first)
@@ -142,9 +141,7 @@ class App:
 
         config = load_config()
         now_local = datetime.now(UTC).astimezone(user_tz(config))
-        if config.email.allow_unattended and auto_send_due(
-            now_local, config.email.daily_send_time, last_auto_run()
-        ):
+        if auto_send_due(now_local, config.email.daily_send_time, last_auto_run()):
             mark_auto_run(now_local.date())  # once per day, even if nothing is eligible
             self.pending_daily = self.daily_ready(config)  # shown on the dashboard, not sent
             actions.write_escalation_drafts(config, datetime.now(UTC))
@@ -1422,7 +1419,6 @@ def _settings_values(config) -> dict[str, str]:
         "reply_label": em.reply_label or "",
         "from_address": em.from_address or "",
         "alias_pattern": em.alias_pattern or "",
-        "allow_unattended": "on" if em.allow_unattended else "",
         "mark_replies_read": "on" if em.mark_replies_read else "",
         "fetch_after_batch": "on" if em.fetch_after_batch else "",
         "daily_send_time": em.daily_send_time,
@@ -1449,7 +1445,7 @@ _OUTCOME_WORDS = {
     "ignore": "not about your request",
 }
 
-_CHECKBOXES = ("allow_unattended", "mark_replies_read", "fetch_after_batch", "contributor_tools")
+_CHECKBOXES = ("mark_replies_read", "fetch_after_batch", "contributor_tools")
 _SECRET_FIELDS = {"csrf", "backup_key", "password"}
 
 

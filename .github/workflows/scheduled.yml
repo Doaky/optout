@@ -1,11 +1,11 @@
-# Runs optout on a schedule from your own repository: sends the next batch of requests,
-# reads broker replies, writes follow-up drafts, and refreshes California's broker list.
+# Runs optout on a schedule from your own repository: reads broker replies, writes follow-up
+# drafts, and refreshes California's broker list. It never sends emails; you do that.
 #
 # Off unless you turn it on. Setup (README: "Run it on a schedule with GitHub Actions"):
 #   - Use a PRIVATE copy of this repo. Your request history is encrypted, but it still
 #     shouldn't sit in a public repo. (Override at your own risk: OPTOUT_ALLOW_PUBLIC_REPO=yes.)
-#   - Secrets: OPTOUT_CONFIG_B64 (base64 of your config.yml, with
-#     email.allow_unattended: true), OPTOUT_SMTP_PASSWORD (Gmail app password),
+#   - Secrets: OPTOUT_CONFIG_B64 (base64 of your config.yml),
+#     OPTOUT_SMTP_PASSWORD (Gmail app password),
 #     OPTOUT_STATE_KEY (a long passphrase; the same one you use locally).
 #   - Seed it once from your computer: OPTOUT_STATE_KEY=... optout state push
 #   - Variable OPTOUT_SCHEDULE=on to enable.

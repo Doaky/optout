@@ -223,10 +223,9 @@ They're saved to `~/.config/optout/config.yml`. Every setting is described in
 - `alias_pattern: "optout-{slug}@yourdomain.com"` (needs your own domain with a catch-all,
   or Gmail's `you+{slug}@gmail.com`): each broker gets its own reply address, so spam to
   `optout-acme@…` tells you exactly who sold your data.
-- `allow_unattended: true` with a `daily_send_time`: in the app, each day's batch (new
-  requests and follow-ups to overdue brokers) is got ready at that time and waits on the
-  dashboard for you to click Send. The app never emails anyone without that click. Only
-  `optout daily`, run from cron or Task Scheduler, sends unattended.
+- `daily_send_time`: when the dashboard shows the day's batch (new requests and follow-ups
+  to overdue brokers) as ready. It waits for you to click Send: nothing in optout emails
+  anyone on its own.
 
 ---
 
@@ -291,11 +290,12 @@ delete the two folders above.
 
 Three options, from simplest:
 
-- **On your computer, while it's running:** tick *get the batch ready and ask me to send it*
-  in Settings. At the set time (or when you next open the app, if it was closed) the
-  dashboard shows what's ready, and nothing goes out until you click Send.
-- **cron / Task Scheduler:** run `optout daily` once a day. With `allow_unattended: true` it
-  sends the day's batch and follow-ups; it always reads replies and writes escalation drafts.
+- **On your computer, while it's running:** at the set time in Settings (or when you next
+  open the app, if it was closed) the dashboard shows what's ready, and nothing goes out
+  until you click Send.
+- **cron / Task Scheduler:** run `optout daily` once a day. It never sends: it reads replies,
+  writes escalation drafts, and says how many requests and follow-ups are ready for you to
+  send.
   Set `notify.webhook_url` (e.g. an [ntfy](https://ntfy.sh) topic) to get a summary.
 - **GitHub Actions**, below. (There is also a `Dockerfile` / `docker-compose.yml` for an
   email-only container running `optout daily`; it's untested.)
@@ -315,7 +315,7 @@ turn it on, and it only runs in a **private** repository.
    ```
    Run this inside that clone: it pushes to its `origin` remote (`--remote` to change).
    Needs `git` and `openssl`.
-3. Set `email.allow_unattended: true` in your config, then add repository **secrets**:
+3. Add repository **secrets**:
    `OPTOUT_STATE_KEY` (the same passphrase), `OPTOUT_SMTP_PASSWORD` (your app password),
    and `OPTOUT_CONFIG_B64` (`base64 -w0 ~/.config/optout/config.yml`; on macOS `base64 -i`).
 4. Add the repository **variable** `OPTOUT_SCHEDULE` = `on`. Run it once from the Actions tab
@@ -354,7 +354,7 @@ and the branch keeps only the latest copy. Change the `cron:` line for weekly ru
 - The dashboard only listens on `127.0.0.1` and needs the one-time link optout opens for you.
   It checks every request's origin, uses a strict Content-Security-Policy, and escapes all
   broker data.
-- Nothing is sent without you clicking Send (or explicitly enabling unattended sending).
+- Nothing is ever sent without you clicking Send. There is no automatic sending.
 - Reply emails are read as text only. Links in them are never opened, except "confirm your
   request" links from known broker senders, and only when you allow it.
 - A request is only marked removed after a later re-search shows the listing gone.

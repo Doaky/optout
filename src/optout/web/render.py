@@ -1902,16 +1902,14 @@ def _settings_panel(ui: UI) -> str:
             hint="For dates and the send time. Filled in from your browser if blank.",
         )
         + _field(
-            "Daily batch at",
+            "Show the day's batch at",
             "daily_send_time",
             v["daily_send_time"],
             kind="time",
             attrs="required",
-            hint="With the box below ticked, the batch waits on the dashboard for you to send.",
+            hint="The dashboard shows what is ready. Nothing is sent until you click Send.",
         )
-        + "</div><label class='check'><input type='checkbox' name='allow_unattended'"
-        f"{' checked' if v['allow_unattended'] == 'on' else ''}> Each day at that time, get the "
-        "batch ready and ask me to send it</label>"
+        + "</div>"
         + _gmail_options(v)
         + _TZ_LIST
         + f"<p class='muted small'>Sending from <b>{e(v['sender'])}</b> via {e(v['host'])}. "
