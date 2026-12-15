@@ -223,8 +223,10 @@ They're saved to `~/.config/optout/config.yml`. Every setting is described in
 - `alias_pattern: "optout-{slug}@yourdomain.com"` (needs your own domain with a catch-all,
   or Gmail's `you+{slug}@gmail.com`): each broker gets its own reply address, so spam to
   `optout-acme@…` tells you exactly who sold your data.
-- `allow_unattended: true` with a `daily_send_time`: sends each day's batch, and follow-ups
-  to overdue brokers, without you clicking Send, while `optout` is running.
+- `allow_unattended: true` with a `daily_send_time`: in the app, each day's batch (new
+  requests and follow-ups to overdue brokers) is got ready at that time and waits on the
+  dashboard for you to click Send. The app never emails anyone without that click. Only
+  `optout daily`, run from cron or Task Scheduler, sends unattended.
 
 ---
 
@@ -289,8 +291,9 @@ delete the two folders above.
 
 Three options, from simplest:
 
-- **On your computer, while it's running:** tick *Send each day's batch automatically* in
-  Settings. Needs `optout` left running.
+- **On your computer, while it's running:** tick *get the batch ready and ask me to send it*
+  in Settings. At the set time (or when you next open the app, if it was closed) the
+  dashboard shows what's ready, and nothing goes out until you click Send.
 - **cron / Task Scheduler:** run `optout daily` once a day. With `allow_unattended: true` it
   sends the day's batch and follow-ups; it always reads replies and writes escalation drafts.
   Set `notify.webhook_url` (e.g. an [ntfy](https://ntfy.sh) topic) to get a summary.

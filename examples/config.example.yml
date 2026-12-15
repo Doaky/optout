@@ -44,8 +44,9 @@ email:
   # Gmail only:
   gmail_label: OPTOUT                   # label put on sent requests and replies
   mark_replies_read: false              # mark recognised broker replies as read
-  # Unattended sending (the dashboard's "Send automatically", `optout daily`, the scheduled
-  # GitHub Actions run). Off unless you turn it on:
+  # Unattended sending from `optout daily` and the scheduled GitHub Actions run. In the app,
+  # it only gets each day's batch ready at daily_send_time; you still click Send. Off unless
+  # you turn it on:
   allow_unattended: false
   daily_send_time: "10:00"              # your time zone, 24-hour
 
