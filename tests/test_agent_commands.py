@@ -138,3 +138,70 @@ def test_agent_commands_need_a_config(tmp_path, monkeypatch) -> None:
     for args in (["needs"], ["mail", "recent", "--from", "onetrust.com"]):
         r = runner.invoke(app, args)
         assert r.exit_code == 1, args
+
+
+class TestNeverSubmitTwice:
+    """A form we already filled, with nothing back from them, is never filled again."""
+
+    def _form_sent(self, engine, slug: str, days_ago: int = 3) -> None:  # noqa: F811
+        from datetime import UTC, datetime, timedelta
+
+        from optout.db import record_event
+
+        with get_session(engine) as session:
+            sub = session.exec(select(Submission).where(Submission.broker_slug == slug)).one()
+            ev = record_event(session, sub, "form_submitted", {"note": "page said ok"})
+            ev.created_at = datetime.now(UTC) - timedelta(days=days_ago)
+            session.add(ev)
+            session.commit()
+
+    def _reply(self, engine, slug: str, kind: str, days_ago: int) -> None:  # noqa: F811
+        from datetime import UTC, datetime, timedelta
+
+        from optout.db import InboxMessage
+
+        with get_session(engine) as session:
+            session.add(
+                InboxMessage(
+                    message_id=f"<{kind}{days_ago}@x>",
+                    broker_slug=slug,
+                    kind=kind,
+                    received_at=datetime.now(UTC) - timedelta(days=days_ago),
+                )
+            )
+            session.commit()
+
+    def test_needs_json_marks_a_submitted_form(self, _env, engine) -> None:  # noqa: F811
+        _make_sub(engine, broker_slug="test-email-broker", status="awaiting_user_input")
+        self._form_sent(engine, "test-email-broker")
+        item = json.loads(runner.invoke(app, ["needs", "--json"]).stdout)[0]
+        assert item["form_submitted_at"]
+
+    def test_a_new_answer_from_them_reopens_it(self, _env, engine) -> None:  # noqa: F811
+        _make_sub(engine, broker_slug="test-email-broker", status="awaiting_user_input")
+        self._form_sent(engine, "test-email-broker", days_ago=3)
+        self._reply(engine, "test-email-broker", "auto-reply", 1)  # an acknowledgement: no
+        item = json.loads(runner.invoke(app, ["needs", "--json"]).stdout)[0]
+        assert item["form_submitted_at"]
+        self._reply(engine, "test-email-broker", "need-info", 1)  # they asked for more: yes
+        item = json.loads(runner.invoke(app, ["needs", "--json"]).stdout)[0]
+        assert item["form_submitted_at"] is None
+
+    def test_an_old_reply_does_not_reopen_it(self, _env, engine) -> None:  # noqa: F811
+        _make_sub(engine, broker_slug="test-email-broker", status="awaiting_user_input")
+        self._reply(engine, "test-email-broker", "need-info", 9)
+        self._form_sent(engine, "test-email-broker", days_ago=3)
+        item = json.loads(runner.invoke(app, ["needs", "--json"]).stdout)[0]
+        assert item["form_submitted_at"]
+
+    def test_recording_the_same_form_again_is_refused(self, _env, engine) -> None:  # noqa: F811
+        _make_sub(engine, broker_slug="test-email-broker", status="awaiting_user_input")
+        r = runner.invoke(app, ["forms", "done", "test-email-broker", "submitted", "--note", "a"])
+        assert r.exit_code == 0 and "Recorded" in r.output
+        r = runner.invoke(app, ["forms", "done", "test-email-broker", "submitted", "--note", "b"])
+        assert "Already submitted" in r.output
+        with get_session(engine) as session:
+            n = session.exec(
+                select(SubmissionEvent).where(SubmissionEvent.event_type == "form_submitted")
+            ).all()
+        assert len(n) == 1

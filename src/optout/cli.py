@@ -1851,6 +1851,9 @@ def needs(
     init_db()
     with get_session() as session:
         items = collect(session, config, datetime.now(UTC)).attention
+        from .forms import form_waiting
+
+        waiting = {a.slug: form_waiting(session, a.slug) for a in items}
     if as_json:
         url = re.compile(r"https?://[^\s<>\"')\]]+")
         print(
@@ -1868,6 +1871,9 @@ def needs(
                         "other_emails": a.alt_emails,
                         "covers_only": a.coverage,
                         "expires_in_days": a.expires_in,
+                        # Set when we already submitted their form and they haven't answered:
+                        # never submit it again.
+                        "form_submitted_at": w.isoformat() if (w := waiting[a.slug]) else None,
                         "email": a.email,
                     }
                     for a in items
