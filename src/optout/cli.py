@@ -1282,7 +1282,10 @@ def replies_share() -> None:
         raise typer.Exit(code=1)
     init_db()
     with get_session() as session:
-        entries = learned_entries(session, config.profile)
+        skipped: list[dict[str, str]] = []
+        entries = learned_entries(session, config.profile, skipped)
+    if skipped:
+        console.print(f"[dim]Skipped {len(skipped)} phrases that quote our own emails.[/dim]")
     if not entries:
         console.print("Nothing learned yet. Sort some replies first.")
         return

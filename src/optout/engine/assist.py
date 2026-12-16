@@ -474,8 +474,64 @@ def _already_known(entry: dict[str, str], known: list) -> bool:
     return False
 
 
-def learned_entries(session: Session, profile: Profile) -> list[dict[str, str]]:
-    """Known-reply entries from replies whose meaning is settled, free of personal details."""
+_WORDS = re.compile(r"[a-z0-9']+")
+_OWN_NGRAM = 5  # a run of this many words shared with our own emails means it's our wording
+
+
+def _norm_words(text: str) -> list[str]:
+    return _WORDS.findall(text.lower())
+
+
+def our_wording(profile: Profile) -> str:
+    """Everything we say to brokers: the request templates (fixed text only) and the
+    follow-up, clarification and appeal drafts. Brokers quote these back in their replies."""
+    from datetime import UTC, datetime, timedelta
+    from importlib import resources
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from .escalation import make_draft
+
+    parts: list[str] = []
+    for res in resources.files("optout").joinpath("templates").iterdir():
+        if res.name.endswith(".j2"):
+            fixed = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", "\n", res.read_text(encoding="utf-8"))
+            parts.extend(fixed.splitlines())
+    now = datetime.now(UTC)
+    generic = profile.model_copy(
+        update={"current_address": profile.current_address.model_copy(update={"state": "ZZ"})}
+    )
+    broker = cast(Any, SimpleNamespace(name="Example", domain="example.com", opt_out_email=""))
+    for who in (profile, generic):
+        for deadline in (now - timedelta(days=1), now + timedelta(days=1)):
+            sub = cast(Any, SimpleNamespace(submitted_at=now, deadline_at=deadline))
+            for kind in ("followup", "clarify", "appeal"):
+                d = make_draft(kind, sub, broker, who, contact_email="me@example.com", now=now)
+                parts += [d.subject, d.body]
+    return "\n".join(parts)
+
+
+def quotes_us(phrase: str, own_words: list[str]) -> bool:
+    """True when the phrase is inside our own wording or shares a run of 5+ words with it."""
+    words = _norm_words(phrase)
+    if not words:
+        return False
+    own = " ".join(own_words)
+    if " ".join(words) in own:
+        return True
+    grams = {
+        " ".join(own_words[i : i + _OWN_NGRAM]) for i in range(len(own_words) - _OWN_NGRAM + 1)
+    }
+    return any(
+        " ".join(words[i : i + _OWN_NGRAM]) in grams for i in range(len(words) - _OWN_NGRAM + 1)
+    )
+
+
+def learned_entries(
+    session: Session, profile: Profile, skipped: list[dict[str, str]] | None = None
+) -> list[dict[str, str]]:
+    """Known-reply entries from replies whose meaning is settled, free of personal details.
+    Phrases that quote our own emails are left out (and appended to ``skipped`` if given)."""
     from ..brokers.registry import all_brokers
 
     own_domains: dict[str, set[str]] = {}
@@ -518,6 +574,11 @@ def learned_entries(session: Session, profile: Profile) -> list[dict[str, str]]:
 
     known = load_known_replies()  # the shared list plus the user's own file
     fresh = [e for e in out.values() if not _already_known(e, known)]
+    own_words = _norm_words(our_wording(profile))
+    ours = [e for e in fresh if quotes_us(e["phrase"], own_words)]
+    if skipped is not None:
+        skipped.extend(ours)
+    fresh = [e for e in fresh if e not in ours]
     return sorted(fresh, key=lambda e: (e["from"], e["phrase"]))
 
 

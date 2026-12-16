@@ -440,6 +440,77 @@ def test_learned_entries_carry_no_personal_details(session, world, me, monkeypat
     assert "jane" not in json.dumps(entry).lower() and "48213" not in json.dumps(entry)
 
 
+def _learn_row(session, mid, subject, text, kind="denied"):
+    session.add(
+        InboxMessage(
+            message_id=mid,
+            broker_slug="acme",
+            from_addr="privacy@acme.example",
+            subject=subject,
+            text=text,
+            kind=kind,
+            state="applied",
+            rule="says so",
+        )
+    )
+    session.commit()
+
+
+def test_learned_entries_skip_phrases_quoting_our_emails(session, world, me, monkeypatch):
+    monkeypatch.setattr("optout.brokers.registry.all_brokers", lambda: list(world[0].values()))
+    _learn_row(
+        session,
+        "<q1>",
+        "RE: Follow-up: deletion request of October 29, 2026",
+        "Please confirm in writing whether my data has been deleted. We are unable to "
+        "locate any matching account.",
+        kind="no-data",
+    )
+    _learn_row(
+        session,
+        "<q2>",
+        "Your request",
+        "We are writing to confirm that your request has been completed.",
+        kind="deleted",
+    )
+    skipped: list[dict[str, str]] = []
+    entries = assist.learned_entries(session, me, skipped)
+    phrases = [e["phrase"].lower() for e in entries]
+    assert phrases, (phrases, skipped)
+    assert any("your request has been completed" in p for p in phrases)
+    assert not any("confirm in writing whether my data" in p for p in phrases)
+    assert not any("deletion request of" in p for p in phrases)
+    assert skipped and all(
+        assist.quotes_us(e["phrase"], assist._norm_words(assist.our_wording(me))) for e in skipped
+    )
+
+
+def test_quotes_us_matches_runs_not_single_words(me):
+    own = assist._norm_words(assist.our_wording(me))
+    assert assist.quotes_us("Follow-up: deletion request of October 29", own)
+    assert assist.quotes_us("so please confirm in writing whether my data has been deleted", own)
+    assert not assist.quotes_us("", own)
+    assert not assist.quotes_us("we have removed your listing from our search results", own)
+
+
+def test_replies_share_notes_skipped_phrases(monkeypatch):
+    from typer.testing import CliRunner
+
+    from optout import cli
+
+    monkeypatch.setattr("optout.config.load_config", lambda: type("C", (), {"profile": None})())
+    monkeypatch.setattr("optout.db.init_db", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "optout.engine.assist.learned_entries",
+        lambda session, profile, skipped=None: (
+            (skipped.append({"phrase": "x"}) if skipped is not None else None)
+            or [{"from": "@a.example", "phrase": "p", "outcome": "denied"}]
+        ),
+    )
+    out = CliRunner().invoke(cli.app, ["replies", "share"])
+    assert "Skipped 1 phrases that quote our own emails" in out.output
+
+
 def test_fetch_replies_reads_new_messages_only():
     from optout.gmail_label import GmailLabeler
 
