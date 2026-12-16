@@ -365,3 +365,18 @@ class TestVerifiedRemoval:
         result = runner.invoke(app, ["status"])
         assert "Removed ✓ verified" in result.output
         assert "verified clear" in result.output
+
+
+def test_daily_never_sends(_env, engine, monkeypatch) -> None:
+    """`optout daily` (cron, GitHub Actions) only reports what's ready; a person sends."""
+    import optout.engine.campaign as campaign
+    import optout.engine.followups as followups
+    from optout.cli import app
+
+    def boom(*a, **k):
+        raise AssertionError("daily must never send")
+
+    monkeypatch.setattr(campaign, "run_campaign", boom)
+    monkeypatch.setattr(followups, "send", boom)
+    r = CliRunner().invoke(app, ["daily"])
+    assert not isinstance(r.exception, AssertionError), r.output

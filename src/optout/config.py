@@ -106,10 +106,10 @@ class EmailConfig(BaseModel):
     # Gmail only: label for broker replies (defaults to gmail_label). Anything you file
     # under it by hand is read too.
     reply_label: str | None = None
-    # Lets `optout daily` send without a typed confirmation. Off unless you turn it on.
-    allow_unattended: bool = False
     daily_limit: int = 40  # max campaign emails per day (your local day)
-    daily_send_time: str = "10:00"  # when unattended sending runs, in your time zone (HH:MM)
+    daily_send_time: str = (
+        "10:00"  # when the dashboard shows the day's batch as ready (HH:MM, your time zone)
+    )
     send_delay_seconds: int = 5  # pause between campaign emails
     # Email a broker again this long after the last request, once that one has finished, to
     # catch data they've bought back. Virginia and several other states let a company refuse
