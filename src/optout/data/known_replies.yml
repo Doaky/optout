@@ -458,6 +458,40 @@
 - {from: "@trueblueanalytics.org", phrase: "we did not locate a matching record in our current dataset", outcome: "no-data", broker: "true-blue-analytics"}
 - {from: "@cashmereai.com", phrase: "no further action is needed from you at this time", outcome: "auto-reply", broker: "pludo"}
 
+# --- learned from the 2026-12-15 batch ---
+- {from: '@acxiom.com', phrase: 'this email is to confirm that your request has been processed', outcome: deleted, broker: acxiom}
+- {from: '@blackrock.com', phrase: 'dear sir or madam, thank you for your request for the erasure of the personal information processed by preqin in relation to you', outcome: auto-reply, broker: preqin}
+- {from: '@bulldogmedia.com', phrase: 'if additional information is needed to verify your identity or locate your records, we will explain what is needed', outcome: need-info, broker: bmg-services}
+- {from: '@cbinsights.com', phrase: 'in order for us to process your opt-out request, you must verify your email address', outcome: need-info}
+- {from: '@coasttech.ai', phrase: 'your opt-out request has been processed', outcome: no-data}
+- {from: '@cognism.com', phrase: 'also, please provide any additional information that may help us identify the account', outcome: need-info, broker: cognism}
+- {from: '@compliance.fmnotify.com', phrase: 'we have processed your data request, and we were unable to find any data matching your request in our records as of this date', outcome: no-data}
+- {from: '@consumerprivacy.qualfon.com', phrase: 'no action was required on your data', outcome: no-data, broker: qualfon}
+- {from: '@crisil.com', phrase: '• if you are an employee or former employee, please provide your employee id', outcome: need-info, broker: crisil-irvena-us}
+- {from: '@data-axle.com', phrase: 'your request has been processed in accordance with applicable law', outcome: deleted}
+- {from: '@datalinedata.com', phrase: 'has been honored and your information has been deleted from the database', outcome: deleted, broker: dataline}
+- {from: '@decide.co', phrase: 'thank you for contacting us and for submitting a request regarding your personal information', outcome: auto-reply, broker: decide-technologies}
+- {from: '@definitivehc.com', phrase: 'please submit your us privacy rights request using the appropriate online form below', outcome: need-info, broker: populi}
+- {from: '@dentsu.com', phrase: 'thank you for contacting dentsu in relation to the processing of your personal data', outcome: auto-reply, broker: merkle}
+- {from: '@enlyft.com', phrase: 'we found no matching contact record in enlyft’s business contact database using the information you provided', outcome: no-data, broker: enlyft}
+- {from: '@evs7.com', phrase: 'we have deleted any information we had about you', outcome: deleted, broker: electronic-voice-services}
+- {from: '@feedzai.com', phrase: 'the requested action has been completed across all applicable datasets', outcome: deleted, broker: feedzai}
+- {from: '@fetch.com', phrase: 'and expect to look into your inquiry soon, we are currently experiencing high volumes which may delay our response, we', outcome: auto-reply, broker: fetch-rewards}
+- {from: '@getliminal.com', phrase: 'we have received your request for the removal of personal data and searched our databases and have not found any', outcome: no-data, broker: nachal}
+- {from: '@haines.com', phrase: 'thank you for contacting haines', outcome: auto-reply, broker: haines}
+- {from: '@inmobi.com', phrase: 'we aim to process the request as soon as possible and within 30 days from the date of successful verification of your identity', outcome: auto-reply, broker: inmobi}
+- {from: '@lemlist.com', phrase: 'hello, thank you for contacting our privacy team', outcome: auto-reply, broker: lempire-sas}
+- {from: '@lexisnexis.com', phrase: 'we conducted a search based on the information provided and found no personal information within the scope of the applicable law responsive to your request', outcome: no-data, broker: relx}
+- {from: '@medprosystems.com', phrase: 'we do not accept privacy requests received via email', outcome: need-info, broker: medpro-systems}
+- {from: '@redidata.com', phrase: 'we received your request and processed your request', outcome: auto-reply, broker: redi-data}
+- {from: '@redmob.io', phrase: 'dear all, thank you for reaching out to us', outcome: auto-reply, broker: redmob}
+- {from: '@roq.ad', phrase: 'hello, thank you for contacting the roqad & zeotap data privacy team', outcome: auto-reply, broker: roq-ad}
+- {from: '@socialgist.com', phrase: 'depending on the nature of your request, we may contact you for additional information to verify your identity', outcome: need-info, broker: effyis}
+- {from: '@thebridgecorp.com', phrase: 'to request the removal of your personal information or to opt out, please use our secure dedicated privacy portal to ensure identity verification and security', outcome: need-info, broker: owmn}
+- {from: '@toptopleads.com', phrase: 'as no matching records were found, there is no personal information for us to delete or suppress', outcome: no-data, broker: adswapper}
+- {from: '@tracerfy.com', phrase: 'the information you provided will no longer appear in our search results or data products going forward', outcome: no-data, broker: tracerfy}
+- {from: '@venntel.com', phrase: 'our team has received the information you have previously submitted, and is unable to find that information in our databases', outcome: no-data, broker: venntel}
+- {from: '@verifications.peopleconnect.us', phrase: 'once logged in, you will need to select “do not sell or share my personal information” from the footer of the website', outcome: need-info}
 # --- learned from the 2026-11-25 batch of replies ---
 - {from: "@coasttech.ai", phrase: "we were unable to find any data in our system containing the information you provided", outcome: "no-data"}
 - {from: "@datadecisionsgroup.com", phrase: "following up because we haven’t seen your web form come through", outcome: "need-info", broker: "data-decisions-group"}
