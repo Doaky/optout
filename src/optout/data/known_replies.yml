@@ -457,3 +457,16 @@
 - {from: "@sentilink.com", phrase: "to the extent that we determine that we have collected and retained personal information", outcome: "auto-reply", broker: "sentilink"}
 - {from: "@trueblueanalytics.org", phrase: "we did not locate a matching record in our current dataset", outcome: "no-data", broker: "true-blue-analytics"}
 - {from: "@cashmereai.com", phrase: "no further action is needed from you at this time", outcome: "auto-reply", broker: "pludo"}
+
+# --- learned from the 2026-11-25 batch of replies ---
+- {from: "@coasttech.ai", phrase: "we were unable to find any data in our system containing the information you provided", outcome: "no-data"}
+- {from: "@datadecisionsgroup.com", phrase: "following up because we haven’t seen your web form come through", outcome: "need-info", broker: "data-decisions-group"}
+- {from: "@greenhouse.io", phrase: "you are receiving this email because your recent request has been completed", outcome: "deleted", broker: "greenhouse-software"}
+- {from: "@homeupgradepros.us", phrase: "your request to opt-out of having your personal information used and/or sold has been approved", outcome: "deleted", broker: "solar-connect"}
+- {from: "@obrajobs.com", phrase: "we wanted to confirm that your obra account has been deleted", outcome: "deleted"}
+- {from: "@quorumanalytics.atlassian.net", phrase: "if we locate records matching the details you provided, we may need to verify your identity", outcome: "auto-reply", override: true}
+- {from: "@realsourcedata.com", phrase: "your data has been permanently removed from our records", outcome: "deleted", broker: "realsource"}
+- {from: "@stirista.com", phrase: "thank you for contacting stirista, and requesting that we remove your information from our marketing databases", outcome: "auto-reply"}
+- {from: "@traackr.com", phrase: "is not an approved method for submitting data privacy requests", outcome: "need-info", broker: "traackr"}
+- {from: "@unacast.com", phrase: "is unable to find that information in our databases", outcome: "no-data", broker: "unacast"}
+- {from: "@urban-vpn.com", phrase: "please send us your panelist id", outcome: "need-info", broker: "urban-cyber-security"}

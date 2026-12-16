@@ -37,8 +37,6 @@ from ..db import (
     init_db,
     list_all_events,
     list_submissions,
-    record_event,
-    update_status,
 )
 from ..engine.campaign import run_campaign, select_brokers, sent_today
 from ..engine.methods.email import read_smtp_password
@@ -877,32 +875,8 @@ def _make_handler(app: App):
                 return self._redirect("/?m=sent")
             if kind == "status":
                 # A person correcting a status. Never "removed": that needs a re-search.
-                allowed = {
-                    "awaiting_broker_confirmation",
-                    "confirmed",
-                    "awaiting_user_input",
-                    "rejected",
-                    "failed",
-                    "closed",
-                }
-                if arg not in allowed:
-                    raise ValueError("status not allowed")
-                as_reply = {
-                    "confirmed": "deleted",
-                    "rejected": "denied",
-                    "awaiting_user_input": "need-info",
-                }
                 with get_session() as session:
-                    subs = list_submissions(session, broker_slug=slug)
-                    if not subs:
-                        raise ValueError("no request")
-                    sub = max(subs, key=lambda x: x.created_at)
-                    before = sub.status
-                    if arg in as_reply:
-                        actions.record_reply(session, slug, as_reply[arg], None)
-                    else:
-                        update_status(session, sub, arg)
-                    record_event(session, sub, "status_set", {"from": before, "to": arg})
+                    actions.set_status(session, slug, arg)
                 return self._redirect(f"/?m=set_{arg}")
             if action in ("toggle:off", "toggle:on"):
                 if slug not in {b.slug for b in all_brokers()}:

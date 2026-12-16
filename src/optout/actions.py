@@ -110,6 +110,44 @@ def record_reply(session: Session, slug: str, outcome: str, note: str | None) ->
     return _REPLY_MESSAGES[outcome]
 
 
+# Statuses a person may set by hand (dashboard buttons, `optout set-status`). Never
+# "removed": only a re-search can show that.
+SETTABLE_STATUSES = (
+    "awaiting_broker_confirmation",
+    "confirmed",
+    "awaiting_user_input",
+    "rejected",
+    "failed",
+    "closed",
+)
+_STATUS_AS_REPLY = {
+    "confirmed": "deleted",
+    "rejected": "denied",
+    "awaiting_user_input": "need-info",
+}
+
+
+def set_status(session: Session, slug: str, status: str, note: str | None = None) -> str:
+    """A person correcting a request's status. Returns the status it had before.
+    Raises ValueError on a status that can't be set by hand or a broker with no request."""
+    if status not in SETTABLE_STATUSES:
+        raise ValueError("Status must be one of: " + ", ".join(SETTABLE_STATUSES) + ".")
+    subs = list_submissions(session, broker_slug=slug)
+    if not subs:
+        raise ValueError(f"No request on record for '{slug}'.")
+    sub = max(subs, key=lambda x: x.created_at)
+    before = sub.status
+    if status in _STATUS_AS_REPLY:
+        record_reply(session, slug, _STATUS_AS_REPLY[status], note)
+    else:
+        update_status(session, sub, status)
+    data = {"from": before, "to": status}
+    if note:
+        data["note"] = note.strip()[:200]
+    record_event(session, sub, "status_set", data)
+    return before
+
+
 def record_escalation_sent(session: Session, slug: str, kind: str) -> None:
     if kind not in ESCALATION_KINDS:
         raise ValueError("Kind must be followup, appeal, complaint, or clarify.")
