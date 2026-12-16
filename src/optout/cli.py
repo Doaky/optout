@@ -28,9 +28,12 @@ def _main(ctx: typer.Context) -> None:
     Start with `optout plan` to see what to do next; run with no command to open the dashboard.
     """
     if ctx.invoked_subcommand is not None:
-        if ctx.invoked_subcommand == "forms":
+        if ctx.invoked_subcommand in ("forms", "mail"):
             return  # its output is read by other programs: no banner
-        console.print("\n[bold]OptOut[/bold]  [dim]·  self-hosted data-broker opt-out[/dim]\n")
+        # On stderr, so piped output (`needs --json`, `review --prompt`) stays clean.
+        Console(stderr=True).print(
+            "\n[bold]OptOut[/bold]  [dim]·  self-hosted data-broker opt-out[/dim]\n"
+        )
         return
     # Plain `optout`: set up on first run, then open the dashboard.
     from .config import config_path
@@ -1799,6 +1802,131 @@ def reply(
     console.print(f"[green]{broker}[/green]: {msg}")
 
 
+mail_app = typer.Typer(help="For agents: read specific emails (a portal's sign-in code).")
+app.add_typer(mail_app, name="mail")
+
+
+@app.command("set-status")
+def set_status_cmd(
+    broker: str = typer.Argument(..., help="Broker slug."),
+    status: str = typer.Argument(
+        ...,
+        help="awaiting_broker_confirmation (you did what they asked) | confirmed | "
+        "awaiting_user_input | rejected | failed | closed (doesn't apply to you)",
+    ),
+    note: str = typer.Option(None, "--note", "-n", help="Short note. Don't put PII here."),
+) -> None:
+    """Set a request's status by hand, like the dashboard's buttons. Never 'removed'."""
+    from .actions import set_status
+    from .db import get_session, init_db
+
+    init_db()
+    try:
+        with get_session() as session:
+            before = set_status(session, broker, status, note)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]{broker}[/green]: {before} -> {status}")
+
+
+@app.command("needs")
+def needs(
+    as_json: bool = typer.Option(False, "--json", help="For agents: full detail as JSON."),
+) -> None:
+    """The Needs you list: what each broker wants from you. --json includes their emails."""
+    import json
+    import re
+    from datetime import datetime
+
+    from .config import load_config
+    from .db import get_session, init_db
+    from .web.data import collect
+
+    try:
+        config = load_config()
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+    init_db()
+    with get_session() as session:
+        items = collect(session, config, datetime.now(UTC)).attention
+        from .forms import form_waiting
+
+        waiting = {a.slug: form_waiting(session, a.slug) for a in items}
+    if as_json:
+        url = re.compile(r"https?://[^\s<>\"')\]]+")
+        print(
+            json.dumps(
+                [
+                    {
+                        "broker": a.slug,
+                        "name": a.name,
+                        "kind": a.kind,
+                        "why": a.why,
+                        "hint": a.hint,
+                        "quote": a.quote,
+                        "link": a.link,
+                        "links": list(dict.fromkeys(url.findall(a.email)))[:15],
+                        "other_emails": a.alt_emails,
+                        "covers_only": a.coverage,
+                        "expires_in_days": a.expires_in,
+                        # Set when we already submitted their form and they haven't answered:
+                        # never submit it again.
+                        "form_submitted_at": w.isoformat() if (w := waiting[a.slug]) else None,
+                        "email": a.email,
+                    }
+                    for a in items
+                ],
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return
+    if not items:
+        console.print("[green]Nothing needs you.[/green]")
+        return
+    for a in items:
+        console.print(f"[bold]{a.name}[/bold] [dim]({a.slug})[/dim]  {a.why}")
+        if a.hint:
+            console.print(f"  {a.hint}")
+    console.print(f"\n{len(items)} item(s). Detail for agents: [cyan]optout needs --json[/cyan]")
+
+
+@mail_app.command("recent")
+def mail_recent(
+    sender: str = typer.Option(..., "--from", help="Sender domain, e.g. onetrust.com"),
+    days: int = typer.Option(1, "--days", min=0, max=7, help="How far back (0 = today)."),
+    limit: int = typer.Option(3, "--limit", min=1, max=10),
+) -> None:
+    """For agents: the newest few emails from one sender domain (a portal's sign-in code)."""
+    import json
+    from datetime import date, timedelta
+
+    from .config import load_config
+    from .engine.inbox import open_mailbox, parse_message
+
+    try:
+        config = load_config()
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+    with open_mailbox(config) as box:
+        raws = box.fetch_recent_from(sender, since=date.today() - timedelta(days=days), limit=limit)
+    out = []
+    for raw in raws:
+        m = parse_message(raw)
+        out.append(
+            {
+                "from": m.from_addr,
+                "subject": m.subject,
+                "date": m.date.isoformat() if m.date else None,
+                "text": m.text[:4000],
+            }
+        )
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+
 @app.command("smtp-password")
 def smtp_password() -> None:
     """Save your email app password to a private file (typed hidden, never on a command line)."""
@@ -1819,9 +1947,9 @@ def daily() -> None:
     from datetime import UTC, datetime
 
     from .brokers.registry import all_brokers, load_registry
-    from .config import load_config, user_tz
+    from .config import load_config
     from .db import get_session, init_db
-    from .engine.campaign import run_campaign, select_brokers, sent_today
+    from .engine.campaign import select_brokers
     from .notify import send_webhook
 
     try:
@@ -1842,24 +1970,15 @@ def daily() -> None:
             my_groups=config.my_groups,
             resend_after_days=config.email.resend_after_days,
         )
-        quota = max(0, config.email.daily_limit - sent_today(session, now, user_tz(config)))
-        if config.email.allow_unattended:
-            report = run_campaign(session, config, sel.eligible, limit=quota)
-            lines.append(f"Emails sent: {len(report.sent)}, failed: {len(report.failed)}")
-            if report.stopped_reason:
-                lines.append(f"Stopped: {report.stopped_reason}")
-        elif sel.eligible:
+        # Never sends: a person starts every batch (the dashboard's Send button, or the
+        # commands named below). This only says what's ready.
+        if sel.eligible:
             lines.append(f"{len(sel.eligible)} brokers ready. Run: optout campaign --send")
 
         from .engine import followups
 
         overdue = followups.due(session, {b.slug: b for b in all_brokers()}, now)
-        if overdue and config.email.allow_unattended:
-            fr = followups.send(session, config, overdue, limit=len(overdue))
-            lines.append(f"Follow-ups sent: {len(fr.sent)}, failed: {len(fr.failed)}")
-            if fr.stopped_reason:
-                lines.append(f"Follow-ups stopped: {fr.stopped_reason}")
-        elif overdue:
+        if overdue:
             lines.append(f"{len(overdue)} follow-up(s) due. Run: optout followups --send")
 
     from .engine.inbox import gmail_ready, run_sync
@@ -2638,7 +2757,17 @@ def doctor() -> None:
 
 
 _PANELS = {
-    "Start here": ["plan", "campaign", "inbox", "review", "followups", "status", "history", "ui"],
+    "Start here": [
+        "plan",
+        "campaign",
+        "inbox",
+        "review",
+        "needs",
+        "followups",
+        "status",
+        "history",
+        "ui",
+    ],
     "Setup": ["init", "smtp-password", "doctor"],
     "Advanced": [
         "scan",
@@ -2647,6 +2776,7 @@ _PANELS = {
         "escalate",
         "log",
         "reply",
+        "set-status",
         "report",
         "label",
         "daily",

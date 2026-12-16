@@ -297,6 +297,37 @@ def recipe_flows() -> list:
 # --- the queue ------------------------------------------------------------------------
 
 
+def form_waiting(session: Session, slug: str) -> datetime | None:
+    """When we last submitted this broker's web form, if they haven't written back since.
+
+    Filling a form again while it's still being processed only spams them (and gets later
+    requests ignored). A new reply from the broker, or a request reopened by you, lifts this.
+    """
+    from sqlmodel import select
+
+    from .db import InboxMessage, SubmissionEvent, list_submissions
+
+    sent: list[datetime] = []
+    for sub in list_submissions(session, broker_slug=slug):
+        for e in session.exec(
+            select(SubmissionEvent).where(
+                SubmissionEvent.submission_id == sub.id,
+                SubmissionEvent.event_type == "form_submitted",
+            )
+        ):
+            sent.append(_aware(e.created_at))
+    if not sent:
+        return None
+    last = max(sent)
+    replies = session.exec(select(InboxMessage).where(InboxMessage.broker_slug == slug)).all()
+    if any(
+        m.received_at and _aware(m.received_at) > last and m.kind not in ("auto-reply", "")
+        for m in replies
+    ):
+        return None  # they answered after we submitted: the next step is open again
+    return last
+
+
 def todo(
     session: Session, config: UserConfig, now: datetime | None = None, *, tier: str | None = None
 ) -> list[dict]:
@@ -317,6 +348,8 @@ def todo(
         link = reply_link or (recipe.url if recipe else "") or (b.opt_out_url if b else "") or ""
         if a.kind not in ("need-info", "stalled") or not link:
             continue
+        if form_waiting(session, a.slug):
+            continue  # already submitted, still waiting on them: never fill it twice
         out.append(
             {
                 "broker": a.slug,
@@ -477,6 +510,11 @@ def mark_outcome(
     if outcome not in ("removed", "submitted"):
         raise ValueError("outcome must be 'removed' or 'submitted'")
     _ensure_request(session, slug)
+    if outcome == "submitted" and (when := form_waiting(session, slug)):
+        return (
+            f"Already submitted on {when.date().isoformat()} and they haven't written back; "
+            "not recording it again. Don't fill it in twice."
+        )
     if outcome == "removed":
         return record_reply(session, slug, "deleted", note or "Their web form said removed.")
     if outcome == "submitted":

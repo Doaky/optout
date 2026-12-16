@@ -1762,3 +1762,68 @@ def test_plan_leaves_out_groups_with_no_brokers(ui):
     assert "of 1 done" in plan  # the one email broker's group is shown
     assert "of 0 done" not in plan  # empty groups are not
     assert "<td class='num'>1</td>" in plan and "<td class='num'>3</td>" not in plan
+
+
+# --- the daily batch waits for your click ---------------------------------------------
+
+
+def _time_has_passed():
+    from optout.config import load_config
+
+    cfg = load_config()
+    cfg.email.daily_send_time = "00:00"  # always passed: due as soon as the app opens
+    save_config(cfg)
+
+
+def test_scheduled_batch_is_got_ready_never_sent(ui, monkeypatch):
+    _time_has_passed()
+    started = []
+    monkeypatch.setattr(ui.app_, "start_daily", lambda n: started.append(n) or "started")
+    monkeypatch.setattr("optout.actions.write_escalation_drafts", lambda *a: [])
+    ui.app_.schedule_once()
+    assert started == []  # nothing sent on its own
+    assert ui.app_.pending_daily == {"requests": [EVIL], "followups": []}
+    r, body = ui.req("GET", "/")
+    assert "Today's batch is ready: 1 new request" in body
+    assert "Nothing has been sent" in body and EVIL not in body  # escaped
+    ui.app_.pending_daily = None  # skipped
+    ui.app_.schedule_once()  # once a day: no second prompt the same day
+    assert ui.app_.pending_daily is None and started == []
+
+
+def test_approving_the_batch_starts_it_and_skip_clears_it(ui, monkeypatch):
+    started = []
+    monkeypatch.setattr(ui.app_, "start_daily", lambda n: started.append(n) or "started")
+    ui.app_.pending_daily = {"requests": ["A"], "followups": ["B", "C"]}
+    r, body = ui.req("GET", "/")
+    assert "1 new request and 2 follow-ups" in body and "Send 3 emails" in body
+    r, _ = ui.post("/act/daily", {})
+    assert "m=started" in r.getheader("Location") and len(started) == 1
+    assert ui.app_.pending_daily is None
+    r, _ = ui.post("/act/daily", {})  # nothing left to approve
+    assert "m=nodaily" in r.getheader("Location") and len(started) == 1
+
+    ui.app_.pending_daily = {"requests": [], "followups": ["B"]}
+    r, _ = ui.post("/act/daily-skip", {})
+    assert "m=dailyskip" in r.getheader("Location") and ui.app_.pending_daily is None
+    assert len(started) == 1
+    r, body = ui.req("GET", "/")
+    assert "Today's batch is ready" not in body
+
+
+def test_daily_approval_needs_csrf(ui, monkeypatch):
+    started = []
+    monkeypatch.setattr(ui.app_, "start_daily", lambda n: started.append(n) or "started")
+    ui.app_.pending_daily = {"requests": ["A"], "followups": []}
+    r, _ = ui.post("/act/daily", {}, with_csrf=False)
+    assert r.status == 403 and started == []
+
+
+def test_sending_shows_at_the_top_with_what_and_a_stop(ui):
+    ui.app_.job = {"state": "running", "label": "follow-ups", "sent": ["a", "b"], "total": 300}
+    try:
+        r, body = ui.req("GET", "/")
+        assert "Sending follow-ups" in body and "2 of 300 sent" in body
+        assert body.index("Stop sending") < body.index("id='send'")  # above the send panel
+    finally:
+        ui.app_.job = {"state": "idle"}

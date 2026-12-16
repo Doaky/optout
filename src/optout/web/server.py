@@ -37,8 +37,6 @@ from ..db import (
     init_db,
     list_all_events,
     list_submissions,
-    record_event,
-    update_status,
 )
 from ..engine.campaign import run_campaign, select_brokers, sent_today
 from ..engine.methods.email import read_smtp_password
@@ -84,6 +82,8 @@ FLASH = {
     "pw_ok": "Signed in and saved your app password.",
     "err": "That didn't work. Check the details and try again.",
     "busy": "A batch is already running.",
+    "nodaily": "Today's batch was already sent or skipped.",
+    "dailyskip": "Skipped today's batch. Nothing was sent; you can still send from below.",
     "nocfg": "No config found. Run optout init first.",
 }
 _BROKER_MAX = 80
@@ -103,6 +103,9 @@ class App:
         # The "Check for replies" button's check, run in the background so the page stays
         # usable: state is idle, running, done or error; applied/review count what it found.
         self.inbox_job: dict = {"state": "idle"}
+        # Today's scheduled batch, got ready but not sent: {"requests", "followups", "names"}.
+        # The app never sends on its own; this waits on the dashboard for Send or Skip.
+        self.pending_daily: dict | None = None
         self.report: tuple[str, bool, list[str]] | None = None  # (title, ok, lines), shown once
         self.last_error = ""  # shown once after a failed settings save (never from the URL)
         self.settings_draft: dict[str, str] | None = None  # the form as typed, after an error
@@ -116,32 +119,68 @@ class App:
             _log_error("recovering interrupted campaigns")
 
     def schedule_forever(self, every: float = 60, first: float = 20) -> None:
-        """Daily sending and backups, whenever they're due. Checked shortly after start and
+        """The daily batch and backups, whenever they're due. Checked shortly after start and
         then every minute, so a missed day (the app wasn't running) is caught up as soon as
-        you open it."""
+        you open it. The batch is only got ready: it waits on the dashboard until you click
+        Send. Nothing is ever emailed without that click."""
         import time
-
-        from .. import backup
-        from ..config import user_tz
-        from ..engine.campaign import auto_send_due, last_auto_run, mark_auto_run
 
         time.sleep(first)
         while True:
             try:
-                config = load_config()
-                now_local = datetime.now(UTC).astimezone(user_tz(config))
-                if config.email.allow_unattended and auto_send_due(
-                    now_local, config.email.daily_send_time, last_auto_run()
-                ):
-                    mark_auto_run(now_local.date())  # once per day, even if nothing is eligible
-                    if self.job.get("state") != "running":
-                        self.start_daily(config.email.daily_limit)
-                    actions.write_escalation_drafts(config, datetime.now(UTC))
-                if backup.due(config, now_local.date()):
-                    backup.run(config)
+                self.schedule_once()
             except Exception:
                 _log_error("scheduled work")
             time.sleep(every)
+
+    def schedule_once(self) -> None:
+        from .. import backup
+        from ..engine.campaign import auto_send_due, last_auto_run, mark_auto_run
+
+        config = load_config()
+        now_local = datetime.now(UTC).astimezone(user_tz(config))
+        if auto_send_due(now_local, config.email.daily_send_time, last_auto_run()):
+            mark_auto_run(now_local.date())  # once per day, even if nothing is eligible
+            self.pending_daily = self.daily_ready(config)  # shown on the dashboard, not sent
+            actions.write_escalation_drafts(config, datetime.now(UTC))
+        if backup.due(config, now_local.date()):
+            backup.run(config)
+
+    def daily_ready(self, config) -> dict | None:
+        """What today's batch would send: new requests within the day's room, and follow-ups
+        due. None when there's nothing to send."""
+        from ..engine import followups
+
+        now = datetime.now(UTC)
+        with get_session() as session:
+            sel = select_brokers(
+                all_brokers(),
+                session,
+                now=now,
+                my_groups=config.my_groups,
+                resend_after_days=config.email.resend_after_days,
+            )
+            room = max(0, config.email.daily_limit - sent_today(session, now, user_tz(config)))
+            requests = sel.eligible[:room]
+            due = followups.due(session, {b.slug: b for b in all_brokers()}, now)
+            # Follow-ups share the day's limit, after the requests (as followups.send counts).
+            left = room - len(requests) - followups._followups_last_day(session, now)
+        due = due[: max(0, left)]
+        if not requests and not due:
+            return None
+        return {
+            "requests": [b.name for b in requests],
+            "followups": [b.name for _sub, b in due],
+        }
+
+    def approve_daily(self) -> str:
+        """You clicked Send on today's scheduled batch."""
+        if self.pending_daily is None:
+            return "nodaily"
+        result = self.start_daily(load_config().email.daily_limit)
+        if result == "started":
+            self.pending_daily = None
+        return result
 
     def fetch_after_batch(self, delay: float = 30) -> None:
         """Read replies in shortly after a batch: auto-replies arrive within seconds to
@@ -300,6 +339,7 @@ class App:
                     session, {b.slug: b for b in all_brokers()}, datetime.now(UTC)
                 )
                 job["total"] = len(items)
+                job["label"] = "follow-ups"
 
                 def progress(slug: str, state: str) -> None:
                     (job["sent"] if state == "sent" else job["failed"]).append(
@@ -375,6 +415,7 @@ class App:
                     sel.eligible = [b for b in sel.eligible if tier_of(b) == tier]
                 batch = sel.eligible[:count]
                 job["total"] = len(batch)
+                job["label"] = "requests"
 
                 def progress(slug: str, state: str) -> None:
                     (job["sent"] if state == "sent" else job["failed"]).append(
@@ -599,6 +640,7 @@ def _make_handler(app: App):
                     csrf=app.csrf,
                     drafts=[p.name for p in draft_files],
                     job=dict(app.job),
+                    pending_daily=app.pending_daily,
                     inbox_checking=app.inbox_job.get("state") == "running",
                     flash=flash,
                     query=query.get("q", [""])[0][:80],
@@ -877,32 +919,8 @@ def _make_handler(app: App):
                 return self._redirect("/?m=sent")
             if kind == "status":
                 # A person correcting a status. Never "removed": that needs a re-search.
-                allowed = {
-                    "awaiting_broker_confirmation",
-                    "confirmed",
-                    "awaiting_user_input",
-                    "rejected",
-                    "failed",
-                    "closed",
-                }
-                if arg not in allowed:
-                    raise ValueError("status not allowed")
-                as_reply = {
-                    "confirmed": "deleted",
-                    "rejected": "denied",
-                    "awaiting_user_input": "need-info",
-                }
                 with get_session() as session:
-                    subs = list_submissions(session, broker_slug=slug)
-                    if not subs:
-                        raise ValueError("no request")
-                    sub = max(subs, key=lambda x: x.created_at)
-                    before = sub.status
-                    if arg in as_reply:
-                        actions.record_reply(session, slug, as_reply[arg], None)
-                    else:
-                        update_status(session, sub, arg)
-                    record_event(session, sub, "status_set", {"from": before, "to": arg})
+                    actions.set_status(session, slug, arg)
                 return self._redirect(f"/?m=set_{arg}")
             if action in ("toggle:off", "toggle:on"):
                 if slug not in {b.slug for b in all_brokers()}:
@@ -1171,6 +1189,11 @@ def _make_handler(app: App):
                     if app.job.get("state") == "running":
                         app.job["cancel"] = True
                     return self._redirect("/?m=cancelling#send")
+                if path == "/act/daily":
+                    return self._redirect(f"/?m={app.approve_daily()}#send")
+                if path == "/act/daily-skip":
+                    app.pending_daily = None
+                    return self._redirect("/?m=dailyskip")
                 if path == "/act/followups":
                     return self._redirect(f"/?m={app.start_followups()}#send")
                 if path == "/act/campaign":
@@ -1370,7 +1393,6 @@ def _settings_values(config) -> dict[str, str]:
         "reply_label": em.reply_label or "",
         "from_address": em.from_address or "",
         "alias_pattern": em.alias_pattern or "",
-        "allow_unattended": "on" if em.allow_unattended else "",
         "mark_replies_read": "on" if em.mark_replies_read else "",
         "fetch_after_batch": "on" if em.fetch_after_batch else "",
         "daily_send_time": em.daily_send_time,
@@ -1397,7 +1419,7 @@ _OUTCOME_WORDS = {
     "ignore": "not about your request",
 }
 
-_CHECKBOXES = ("allow_unattended", "mark_replies_read", "fetch_after_batch", "contributor_tools")
+_CHECKBOXES = ("mark_replies_read", "fetch_after_batch", "contributor_tools")
 _SECRET_FIELDS = {"csrf", "backup_key", "password"}
 
 

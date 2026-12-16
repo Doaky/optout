@@ -1280,6 +1280,8 @@ class UI:
     used: int = 0
     limit: int = 0
     job: dict = field(default_factory=dict)
+    # Today's scheduled batch, waiting for you: {"requests": [names], "followups": [names]}
+    pending_daily: dict | None = None
     inbox_checking: bool = False  # a "Check for replies" is running in the background
     drafts: list[str] = field(default_factory=list)
     waiting: int = 0  # every broker ready to email, beyond today's room too
@@ -1393,7 +1395,7 @@ def _send_panel(ui: UI) -> str:
         )
         status = (
             f"<p>{'<span class=live-dot></span>' if job.get('state') == 'running' else ''}"
-            f"<b>{'Sending…' if job.get('state') == 'running' else 'Batch finished'}</b> "
+            f"<b>{('Sending ' + e(job.get('label', 'emails')) + '…') if job.get('state') == 'running' else 'Batch finished'}</b> "
             f"<span class='muted' data-live>{len(job.get('sent', []))} sent, "
             f"{len(job.get('failed', []))} failed of {job.get('total', 0)}</span></p>"
             f"<div class='progress' role='progressbar' aria-label='Sending progress' "
@@ -1900,16 +1902,14 @@ def _settings_panel(ui: UI) -> str:
             hint="For dates and the send time. Filled in from your browser if blank.",
         )
         + _field(
-            "Send automatically at",
+            "Show the day's batch at",
             "daily_send_time",
             v["daily_send_time"],
             kind="time",
             attrs="required",
-            hint="Used when the box below is ticked, while optout is running.",
+            hint="The dashboard shows what is ready. Nothing is sent until you click Send.",
         )
-        + "</div><label class='check'><input type='checkbox' name='allow_unattended'"
-        f"{' checked' if v['allow_unattended'] == 'on' else ''}> Send each day's batch "
-        "automatically at that time (no clicking Send)</label>"
+        + "</div>"
         + _gmail_options(v)
         + _TZ_LIST
         + f"<p class='muted small'>Sending from <b>{e(v['sender'])}</b> via {e(v['host'])}. "
@@ -2167,8 +2167,65 @@ def _attention_item(a: Attention, csrf: str, contributor: bool = False, lead: bo
     )
 
 
+def _names(names: list[str], what: str) -> str:
+    if not names:
+        return ""
+    items = "".join(f"<li>{e(n)}</li>" for n in names)
+    return f"<details class='more'><summary>{e(what)} ({len(names)})</summary><ul class='small'>{items}</ul></details>"
+
+
+def _daily_banner(ui: UI) -> str:
+    """Today's scheduled batch, got ready but never sent without your click."""
+    p = ui.pending_daily
+    if not p or ui.job.get("state") == "running":
+        return ""
+    req, fol = p.get("requests", []), p.get("followups", [])
+    parts = []
+    if req:
+        parts.append(f"{len(req)} new request{'s' if len(req) != 1 else ''}")
+    if fol:
+        parts.append(f"{len(fol)} follow-up{'s' if len(fol) != 1 else ''}")
+    total = len(req) + len(fol)
+    return (
+        "<section class='card notice go' aria-labelledby='daily-h'>"
+        f"<h2 id='daily-h'>Today's batch is ready: {' and '.join(parts)}</h2>"
+        "<p>Nothing has been sent. Follow-ups are a short nudge to brokers past their "
+        "45-day deadline with no answer, in the same email thread as your request.</p>"
+        + _names(req, "New requests")
+        + _names(fol, "Follow-ups")
+        + "<div class='sendrow'>"
+        f"<form method='post' action='/act/daily' class='inline'>{_hidden(ui.csrf)}"
+        f"<button type='submit' class='big' data-confirm='Send {total} email"
+        f"{'s' if total != 1 else ''} now?'>Send {total} email{'s' if total != 1 else ''}"
+        "</button></form>"
+        f"<form method='post' action='/act/daily-skip' class='inline'>{_hidden(ui.csrf)}"
+        "<button type='submit' class='secondary'>Skip today</button></form></div></section>"
+    )
+
+
+def _job_banner(ui: UI) -> str:
+    """While anything is sending, say so at the top of the page, with a way to stop it."""
+    job = ui.job
+    if job.get("state") != "running":
+        return ""
+    sent, total = len(job.get("sent", [])), job.get("total", 0)
+    stop = (
+        "<span class='muted small'>Stopping after the email in progress…</span>"
+        if job.get("cancel")
+        else f"<form method='post' action='/act/cancel' class='inline'>{_hidden(ui.csrf)}"
+        "<button type='submit' class='secondary'>Stop sending</button></form>"
+    )
+    return (
+        "<section class='card notice' role='status' aria-label='Sending'>"
+        f"<p><span class='live-dot'></span><b>Sending {e(job.get('label', 'emails'))}</b> "
+        f"<span class='muted num'>{sent} of {total} sent</span> "
+        "<a href='#send'>Details</a></p>"
+        f"{stop}</section>"
+    )
+
+
 def _notices(ui: UI) -> str:
-    out = []
+    out = [_job_banner(ui), _daily_banner(ui)]
     if not ui.configured:
         out.append(
             "<section class='card notice go'><h2>Finish setting up</h2><p>Run "

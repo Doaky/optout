@@ -189,7 +189,6 @@ def apply_form(cfg: UserConfig, form: dict[str, str]) -> UserConfig:
         reply_label=form.get("reply_label", "").strip() or None,
         alias_pattern=form.get("alias_pattern", "").strip() or None,
         from_address=form.get("from_address", "").strip() or None,
-        allow_unattended=form.get("allow_unattended") == "on",
         mark_replies_read=form.get("mark_replies_read") == "on",
         fetch_after_batch=form.get("fetch_after_batch") == "on",
         daily_send_time=form.get("daily_send_time", "").strip() or "10:00",

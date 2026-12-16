@@ -220,6 +220,15 @@ class GmailLabeler:
         new = [u for u, mid in ids.items() if mid not in already_seen]
         return fetch_bodies(self._conn, new)
 
+    def fetch_recent_from(self, domain: str, *, since: date, limit: int = 5) -> list[bytes]:
+        """The newest few messages from one sender domain since *since*, newest last (for a
+        portal's sign-in code). Read-only; a domain with odd characters finds nothing."""
+        domain = domain.strip().lower().lstrip("@")
+        if not _DOMAIN_RE.match(domain):
+            return []
+        uids = self._search(f"from:{domain} -from:me after:{since:%Y/%m/%d}")
+        return fetch_bodies(self._conn, uids[-limit:])
+
     def display_names(self, message_ids: list[str]) -> dict[str, str]:
         """Sender display names for saved messages (looked up by Message-ID, headers only)."""
         from email.utils import parseaddr
