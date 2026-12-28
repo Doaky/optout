@@ -69,7 +69,7 @@ dev = [
     "types-PyYAML",
     "aiosmtpd>=1.4",
     "pytest-cov>=7.1.0",
-    "diff-cover>=11.0.4",
+    "diff-cover>=12.0.0",
 ]
 
 [tool.setuptools.packages.find]
